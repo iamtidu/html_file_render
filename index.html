@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>render · editor</title>
+  <style>
+    /* RESET & GLOBAL */
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      background-color: #f8f9fc;
+    }
+
+    /* MAIN APP CONTAINER */
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    /* THEME VARIABLES */
+    #app.light-theme {
+      background-color: #ffffff;
+      color: #1e1e2f;
+    }
+
+    #app.dark-theme {
+      background-color: #1a1b26;
+      color: #e2e2e2;
+    }
+
+    /* TOP-RIGHT BUTTON BAR */
+    .toggle-bar {
+      position: absolute;
+      top: 1rem;
+      right: 1rem;
+      z-index: 100;
+      display: flex;
+      gap: 0.5rem;
+      padding: 0.25rem;
+      background: transparent;
+      border-radius: 40px;
+    }
+
+    /* Icon buttons */
+    .icon-btn {
+      background: transparent;
+      border: none;
+      padding: 0.45rem;
+      width: 2.5rem;
+      height: 2.5rem;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: currentColor;
+      transition: background-color 0.15s ease, transform 0.1s ease;
+      line-height: 1;
+      background-color: rgba(150, 150, 150, 0.08);
+    }
+
+    .icon-btn svg {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .icon-btn:hover {
+      background-color: rgba(120, 120, 140, 0.2);
+      transform: scale(1.05);
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .icon-btn.active {
+      background-color: rgba(100, 100, 220, 0.18);
+      box-shadow: inset 0 0 0 1.5px rgba(140, 140, 240, 0.5);
+    }
+
+    .dark-theme .icon-btn.active {
+      background-color: rgba(180, 180, 250, 0.18);
+      box-shadow: inset 0 0 0 1.5px rgba(200, 200, 255, 0.6);
+    }
+
+    /* EDITOR PANEL – contains gutter + textarea */
+    .editor-panel {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: calc(100% - 28px);
+      /* leave room for status bar */
+      z-index: 50;
+      overflow: hidden;
+      display: flex;
+      flex-direction: row;
+      transition: opacity 0.2s ease, visibility 0.2s;
+    }
+
+    .editor-panel.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* LINE NUMBER GUTTER – VS Code style */
+    #line-gutter {
+      width: 52px;
+      min-width: 52px;
+      padding: 3.5rem 8px 2rem 0;
+      text-align: right;
+      font-family: 'Fira Code', 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Monaco, monospace;
+      font-size: 0.92rem;
+      line-height: 1.6;
+      overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+      border-right: 1px solid rgba(128, 128, 128, 0.15);
+      flex-shrink: 0;
+    }
+
+    .light-theme #line-gutter {
+      background-color: #fafaff;
+      color: #b0b0c0;
+      border-right-color: rgba(0, 0, 0, 0.08);
+    }
+
+    .dark-theme #line-gutter {
+      background-color: #0f1117;
+      color: #4a4a6a;
+      border-right-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .line-number {
+      height: calc(0.92rem * 1.6);
+      line-height: 1.6;
+      padding-right: 4px;
+      white-space: nowrap;
+    }
+
+    .line-number.active {
+      color: inherit;
+      /* brighter for current line */
+    }
+
+    .light-theme .line-number.active {
+      color: #333;
+    }
+
+    .dark-theme .line-number.active {
+      color: #c0c0e0;
+    }
+
+    /* THE TEXTAREA */
+    #html-editor {
+      flex: 1;
+      height: 100%;
+      padding: 3.5rem 2rem 2rem 1rem;
+      border: 0;
+      background: inherit;
+      color: inherit;
+      font-family: 'Fira Code', 'JetBrains Mono', 'Cascadia Code', 'SF Mono', Monaco, monospace;
+      font-size: 0.92rem;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      box-shadow: none;
+      white-space: pre;
+      overflow-y: auto;
+      overflow-x: auto;
+      tab-size: 2;
+      word-wrap: off;
+    }
+
+    .light-theme #html-editor {
+      background-color: #fafaff;
+      color: #1e1e3f;
+      caret-color: #333;
+    }
+
+    .dark-theme #html-editor {
+      background-color: #0f1117;
+      color: #e5e5f0;
+      caret-color: #bbbbff;
+    }
+
+    #html-editor::placeholder {
+      color: #9999bb;
+      font-style: italic;
+      opacity: 0.7;
+    }
+
+    /* RENDER PANEL */
+    .render-panel {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 40;
+      transition: opacity 0.2s ease, visibility 0.2s;
+      background: transparent;
+    }
+
+    .render-panel.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    #render-iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: white;
+    }
+
+    /* STATUS BAR – bottom, VS Code style */
+    #status-bar {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 28px;
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 0 12px;
+      gap: 16px;
+      font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+      font-size: 12px;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .light-theme #status-bar {
+      background-color: #e8e8f0;
+      color: #555;
+      border-top: 1px solid rgba(0, 0, 0, 0.06);
+    }
+
+    .dark-theme #status-bar {
+      background-color: #16171e;
+      color: #7a7a9a;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .status-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      letter-spacing: 0.02em;
+    }
+
+    /* Ensure icon buttons always clickable */
+    .icon-btn {
+      position: relative;
+      z-index: 200;
+    }
+
+    /* Responsive */
+    @media (max-width: 480px) {
+      .toggle-bar {
+        top: 0.5rem;
+        right: 0.5rem;
+        gap: 0.3rem;
+      }
+
+      .icon-btn {
+        width: 2.2rem;
+        height: 2.2rem;
+      }
+
+      #html-editor {
+        padding: 3rem 1rem 1rem 0.5rem;
+        font-size: 0.85rem;
+      }
+
+      #line-gutter {
+        width: 40px;
+        min-width: 40px;
+        padding-top: 3rem;
+        font-size: 0.8rem;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app" class="light-theme">
+    <!-- Top right toggle buttons -->
+    <div class="toggle-bar">
+      <!-- Theme toggle: Sun / Moon SVG icons -->
+      <button class="icon-btn" id="themeToggle" aria-label="switch theme">
+        <span id="themeIcon">
+          <!-- Sun icon (light mode) -->
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+          </svg>
+        </span>
+      </button>
+      <!-- Mode toggle: Code / Play SVG icons -->
+      <button class="icon-btn" id="modeToggle" aria-label="switch mode">
+        <span id="modeIcon">
+          <!-- Code icon (editor mode) -->
+          <svg viewBox="0 0 24 24">
+            <polyline points="16 18 22 12 16 6" />
+            <polyline points="8 6 2 12 8 18" />
+          </svg>
+        </span>
+      </button>
+    </div>
+
+    <!-- CODE EDITOR PANEL: gutter + textarea side by side -->
+    <div class="editor-panel" id="editorPanel">
+      <div id="line-gutter"></div>
+      <textarea id="html-editor" placeholder="<!-- write your HTML here … -->" spellcheck="false"><!-- default minimal html -->
+&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+&lt;head&gt;
+  &lt;style&gt;
+    body { background: #f4f0fa; font-family: sans-serif; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    h1 { color: #2c3e50; border-bottom: 3px solid #8e44ad; padding-bottom: 0.3em; }
+    p { color: #34495e; }
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;h1&gt;hello, render.&lt;/h1&gt;
+  &lt;p&gt;edit this html – changes appear instantly in render mode.&lt;/p&gt;
+&lt;/body&gt;
+&lt;/html&gt;</textarea>
+    </div>
+
+    <!-- RENDER PANEL -->
+    <div class="render-panel hidden" id="renderPanel">
+      <iframe id="render-iframe" sandbox="allow-same-origin allow-popups allow-forms" title="render preview"></iframe>
+    </div>
+
+    <!-- STATUS BAR (bottom) -->
+    <div id="status-bar">
+      <div class="status-item" id="statusLnCol">Ln 1, Col 1</div>
+      <div class="status-item" id="statusWords">Words: 0</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // ----- Elements -----
+      const app = document.getElementById('app');
+      const themeToggle = document.getElementById('themeToggle');
+      const themeIcon = document.getElementById('themeIcon');
+      const modeToggle = document.getElementById('modeToggle');
+      const modeIcon = document.getElementById('modeIcon');
+      const editorPanel = document.getElementById('editorPanel');
+      const renderPanel = document.getElementById('renderPanel');
+      const editorTextarea = document.getElementById('html-editor');
+      const iframe = document.getElementById('render-iframe');
+      const lineGutter = document.getElementById('line-gutter');
+      const statusLnCol = document.getElementById('statusLnCol');
+      const statusWords = document.getElementById('statusWords');
+
+      // ----- SVG Icon Templates -----
+      const SVG = {
+        sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>',
+        moon: '<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1111.21 3a7 7 0 009.79 9.79z"/></svg>',
+        code: '<svg viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+        play: '<svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3" fill="currentColor" stroke="none"/></svg>'
+      };
+
+      // ----- State -----
+      let isDarkTheme = localStorage.getItem('editor-theme') === 'dark';
+      let isRenderMode = localStorage.getItem('editor-mode') === 'render';
+      let currentLine = 1;
+      let currentCol = 1;
+
+      // Load saved content if exists
+      const savedContent = localStorage.getItem('editor-content');
+      if (savedContent !== null) {
+        editorTextarea.value = savedContent;
+      }
+
+      // ----- Render iframe -----
+      function refreshRender() {
+        iframe.srcdoc = editorTextarea.value;
+      }
+
+      // ----- Theme -----
+      function setTheme(isDark) {
+        if (isDark) {
+          app.classList.remove('light-theme');
+          app.classList.add('dark-theme');
+          themeIcon.innerHTML = SVG.moon;
+          localStorage.setItem('editor-theme', 'dark');
+        } else {
+          app.classList.remove('dark-theme');
+          app.classList.add('light-theme');
+          themeIcon.innerHTML = SVG.sun;
+          localStorage.setItem('editor-theme', 'light');
+        }
+      }
+
+      // ----- Mode -----
+      function setMode(renderMode) {
+        if (renderMode) {
+          editorPanel.classList.add('hidden');
+          renderPanel.classList.remove('hidden');
+          modeIcon.innerHTML = SVG.play;
+          modeToggle.classList.add('active');
+          document.getElementById('status-bar').style.display = 'none';
+          localStorage.setItem('editor-mode', 'render');
+          refreshRender();
+        } else {
+          editorPanel.classList.remove('hidden');
+          renderPanel.classList.add('hidden');
+          modeIcon.innerHTML = SVG.code;
+          modeToggle.classList.remove('active');
+          document.getElementById('status-bar').style.display = 'flex';
+          localStorage.setItem('editor-mode', 'editor');
+        }
+      }
+
+      // ----- Line Numbers -----
+      let lineCount = 0;
+
+      function updateLineNumbers() {
+        const text = editorTextarea.value;
+        const lines = text.split('\n');
+        const newCount = lines.length;
+
+        if (newCount !== lineCount) {
+          lineCount = newCount;
+          let html = '';
+          for (let i = 1; i <= lineCount; i++) {
+            html += '<div class="line-number' + (i === currentLine ? ' active' : '') + '">' + i + '</div>';
+          }
+          lineGutter.innerHTML = html;
+        } else {
+          // Just update active line highlight
+          const divs = lineGutter.children;
+          for (let i = 0; i < divs.length; i++) {
+            if (i + 1 === currentLine) {
+              divs[i].classList.add('active');
+            } else {
+              divs[i].classList.remove('active');
+            }
+          }
+        }
+      }
+
+      // ----- Sync scroll between gutter and textarea -----
+      function syncGutterScroll() {
+        lineGutter.scrollTop = editorTextarea.scrollTop;
+      }
+
+      // ----- Cursor Position (Ln, Col) -----
+      function updateCursorPosition() {
+        const pos = editorTextarea.selectionStart;
+        const text = editorTextarea.value.substring(0, pos);
+        const lines = text.split('\n');
+        currentLine = lines.length;
+        currentCol = lines[lines.length - 1].length + 1;
+        statusLnCol.textContent = 'Ln ' + currentLine + ', Col ' + currentCol;
+      }
+
+      // ----- Word Count -----
+      function updateWordCount() {
+        const text = editorTextarea.value.trim();
+        const count = text === '' ? 0 : text.split(/\s+/).length;
+        statusWords.textContent = 'Words: ' + count;
+      }
+
+      // ----- Combined update -----
+      function updateAll() {
+        updateCursorPosition();
+        updateLineNumbers();
+        updateWordCount();
+        refreshRender();
+      }
+
+      // ----- Event Listeners -----
+
+      themeToggle.addEventListener('click', () => {
+        isDarkTheme = !isDarkTheme;
+        setTheme(isDarkTheme);
+      });
+
+      modeToggle.addEventListener('click', () => {
+        isRenderMode = !isRenderMode;
+        setMode(isRenderMode);
+      });
+
+      editorTextarea.addEventListener('input', () => {
+        updateAll();
+        localStorage.setItem('editor-content', editorTextarea.value);
+      });
+
+      editorTextarea.addEventListener('click', () => {
+        updateCursorPosition();
+        updateLineNumbers();
+      });
+
+      editorTextarea.addEventListener('keyup', () => {
+        updateCursorPosition();
+        updateLineNumbers();
+      });
+
+      editorTextarea.addEventListener('scroll', syncGutterScroll);
+
+      // ----- Initial Setup -----
+      setTheme(isDarkTheme);
+      setMode(isRenderMode);
+      updateAll();
+    })();
+  </script>
+</body>
+
+</html>
